@@ -1,0 +1,90 @@
+import requests
+import pandas as pd
+import json
+import time
+
+print("=" * 80)
+print("🛰️ LASS/AirBox 資料爬蟲 (穩定版 - Static Feed) - ⚡️已修正溫濕度欄位")
+print("=" * 80)
+
+TARGET_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
+
+print(f"📥 正在從 {TARGET_URL} 下載資料...")
+
+try:
+    # 1. 發送請求
+    response = requests.get(TARGET_URL, timeout=30)
+
+    if response.status_code == 200:
+        data = response.json()
+        print("✓ 下載成功！正在解析資料...")
+
+        # 2. 解析 JSON 結構
+        if 'feeds' in data:
+            records = data['feeds']
+        else:
+            records = data
+
+        print(f"✓ 取得 {len(records)} 筆感測器資料")
+
+        # 3. 轉換為 DataFrame
+        df = pd.DataFrame(records)
+
+        # 4. 資料清理與篩選
+
+        # ⚠️ 關鍵修正：增加溫度 (s_t0) 和濕度 (s_h0) 欄位
+        # LASS 數據中，s_d0 是 PM2.5, s_t0 是溫度, s_h0 是濕度
+        cols_to_keep = ['device_id', 'timestamp', 's_d0', 's_t0', 's_h0', 'gps_lat', 'gps_lon', 'SiteName', 'app']
+
+        # 檢查欄位是否存在
+        available_cols = [c for c in cols_to_keep if c in df.columns]
+        df_clean = df[available_cols].copy()
+
+        # 重新命名欄位以便理解
+        rename_dict = {
+            's_d0': 'pm25',
+            's_t0': 'temp',      # <--- 新增
+            's_h0': 'humidity',  # <--- 新增
+            'gps_lat': 'lat',
+            'gps_lon': 'lon',
+            'timestamp': 'time'
+        }
+        df_clean.rename(columns=rename_dict, inplace=True)
+
+        # 過濾掉沒有 PM2.5 數值或沒有經緯度的資料
+        df_clean = df_clean.dropna(subset=['pm25', 'lat', 'lon'])
+
+        # 轉換數值型態 (現在包含 temp 和 humidity)
+        for col in ['pm25', 'lat', 'lon', 'temp', 'humidity']:
+            if col in df_clean.columns:
+                df_clean[col] = pd.to_numeric(df_clean[col], errors='coerce')
+
+        # 簡單過濾異常值 (台灣範圍 + 合理 PM2.5/Temp/Humidity)
+        df_clean = df_clean[
+            (df_clean['lat'].between(21, 26)) &
+            (df_clean['lon'].between(119, 123)) &
+            (df_clean['pm25'].between(0, 1000))
+        ]
+
+        # 移除 NaN，特別是那些沒有溫濕度的記錄
+        df_clean = df_clean.dropna(subset=['pm25', 'temp', 'humidity'])
+
+
+        print(f"✓ 清理後有效資料 (含溫濕度): {len(df_clean)} 筆")
+        print(f"  - PM2.5 平均值: {df_clean['pm25'].mean():.2f}")
+        print(f"  - 溫度平均值: {df_clean['temp'].mean():.2f} °C")
+
+        # 5. 儲存資料
+        output_file = 'lass_latest_clean.csv'
+        df_clean.to_csv(output_file, index=False, encoding='utf-8-sig')
+
+        print("\n" + "=" * 80)
+        print(f"✅ 成功！資料已儲存為: {output_file}")
+        print("=" * 80)
+        print(df_clean.head())
+
+    else:
+        print(f"❌ 下載失敗，HTTP 狀態碼: {response.status_code}")
+
+except Exception as e:
+    print(f"❌ 發生錯誤: {str(e)}")

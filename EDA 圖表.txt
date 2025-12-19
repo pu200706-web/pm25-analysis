@@ -1,0 +1,191 @@
+# 程式碼說明：這個腳本用來執行 PM2.5 數據的探索性分析 (EDA)，並生成三種報告圖表。
+# 我們將使用 pandas 處理數據，並使用 matplotlib 和 seaborn 繪製圖表。
+
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import numpy as np
+import matplotlib.font_manager as fm
+import os
+
+# ----------------------------------------------------------------------
+# [終極方案] 1. 中文字體設定 (使用 apt-get 系統安裝)
+# ----------------------------------------------------------------------
+
+# 檢查是否在 Colab 環境
+try:
+    import google.colab
+    IN_COLAB = True
+except:
+    IN_COLAB = False
+
+if IN_COLAB:
+    print("--- 正在使用 apt-get 安裝系統級中文字體 (WenQuanYi Zen Hei)... ---")
+    # 使用 Linux 系統指令安裝字體，這比 wget 下載更穩定
+    # -qq 表示安靜模式，不顯示過多安裝訊息
+    os.system('apt-get -y install fonts-wqy-zenhei')
+
+    # 字體通常會安裝在這個路徑
+    font_path = '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'
+
+    if os.path.exists(font_path):
+        # 將字體加入 Matplotlib 管理器
+        fm.fontManager.addfont(font_path)
+        print("--- 字體安裝成功，已加入 Matplotlib ---")
+
+        # 設定全域字體
+        # 必須先設定 style，再設定字體，否則 style 會覆蓋字體設定
+        plt.style.use('seaborn-v0_8-whitegrid')
+
+        # 指定字體名稱 (WenQuanYi Zen Hei)
+        plt.rcParams['font.family'] = 'WenQuanYi Zen Hei'
+        plt.rcParams['font.sans-serif'] = ['WenQuanYi Zen Hei']
+        plt.rcParams['axes.unicode_minus'] = False # 解決負號顯示問題
+
+        # 設定 Seaborn 使用該字體
+        sns.set(font='WenQuanYi Zen Hei')
+        # 注意：sns.set 會重置 style，所以我們需要重新確保 style 正確，但保留字體
+        sns.set_theme(style="whitegrid", font="WenQuanYi Zen Hei")
+
+    else:
+        print("嚴重警告：字體安裝似乎失敗，找不到 wqy-zenhei.ttc 檔案。")
+        # Fallback (雖然不太可能發生)
+        plt.rcParams['font.sans-serif'] = ['SimHei', 'Arial Unicode MS', 'sans-serif']
+
+else:
+    # 非 Colab 環境 (例如本機)
+    plt.rcParams['font.sans-serif'] = ['Microsoft JhengHei', 'PingFang TC', 'sans-serif']
+    plt.rcParams['axes.unicode_minus'] = False
+
+# ----------------------------------------------------------------------
+# 2. 數據載入與清理 (Data Loading and Cleaning)
+# ----------------------------------------------------------------------
+
+print("--- 2. 載入數據 ---")
+try:
+    df = pd.read_csv('all_pm25_7days.csv')
+    print(f"數據載入成功！總共有 {len(df)} 筆資料。")
+except FileNotFoundError:
+    print("錯誤：找不到 'all_pm25_7days.csv' 檔案，請確認檔案是否已上傳到 Colab 環境。")
+    exit()
+
+# 選擇我們需要的欄位進行分析
+required_cols = ['LASS_PM25', 'LASS_Temp', 'LASS_Humid', 'Timestamp_Aligned_Hour']
+df_eda = df[required_cols].copy()
+
+# 檢查並處理缺失值：刪除任何在這三個主要分析欄位中有缺失值的行
+print("\n--- 3. 數據清理與預處理 ---")
+df_eda.dropna(subset=['LASS_PM25', 'LASS_Temp', 'LASS_Humid'], inplace=True)
+
+# 轉換時間戳為日期時間格式並提取小時
+df_eda['Timestamp_Aligned_Hour'] = pd.to_datetime(df_eda['Timestamp_Aligned_Hour'], utc=True)
+df_eda['Hour'] = df_eda['Timestamp_Aligned_Hour'].dt.hour
+
+# ----------------------------------------------------------------------
+# 3. 任務一：PM2.5 日週期圖 (Daily Cycle Plot) - 報告優化
+# ----------------------------------------------------------------------
+
+print("\n--- 4. 繪製 PM2.5 日週期圖 (優化版) ---")
+# 計算每個小時的平均 PM2.5 值
+daily_cycle = df_eda.groupby('Hour')['LASS_PM25'].mean().reset_index()
+
+plt.figure(figsize=(10, 6))
+# 繪製線圖，增加陰影 (confidence interval)
+sns.lineplot(x='Hour', y='LASS_PM25', data=daily_cycle, marker='o', color='#3498db', linewidth=2)
+
+# --- 報告優化點：新增警戒線 ---
+alert_value = 35
+plt.axhline(alert_value, color='red', linestyle='--', alpha=0.7, label=f'PM2.5 警戒線 ({alert_value} μg/m³)')
+
+# 填色區塊標註高濃度時段
+plt.fill_between(daily_cycle['Hour'], daily_cycle['LASS_PM25'], alert_value,
+                 where=(daily_cycle['LASS_PM25'] > alert_value),
+                 color='red', alpha=0.1, interpolate=True)
+
+# 設定圖表標題與標籤 (因為已經全域設定字體，這裡不需要再指定 fontproperties)
+plt.title('PM2.5 日週期變化圖：趨勢與警戒值比較', fontsize=16, fontweight='bold')
+plt.xlabel('小時 (Hour of Day)', fontsize=12)
+plt.ylabel('平均 LASS PM2.5 濃度 (μg/m³)', fontsize=12)
+plt.xticks(range(0, 24))
+plt.legend()
+plt.grid(True, linestyle=':', alpha=0.6)
+plt.show()
+print("PM2.5 日週期圖 (優化) 繪製完成。")
+
+# ----------------------------------------------------------------------
+# 4. 任務二：氣象特徵 vs PM2.5 散布圖 (Scatter Plots) - 報告優化
+# ----------------------------------------------------------------------
+
+print("\n--- 5. 繪製氣象特徵 vs PM2.5 散布圖 (優化版) ---")
+# 建立一個子圖區域來放置兩個散布圖
+fig, axes = plt.subplots(1, 2, figsize=(16, 7))
+
+# a) LASS 溫度 (LASS_Temp) vs LASS PM2.5
+sns.regplot(x='LASS_Temp', y='LASS_PM25', data=df_eda, ax=axes[0],
+            scatter_kws={'alpha': 0.1, 'color': '#3498db'}, # 點的透明度和顏色
+            line_kws={'color': '#e74c3c', 'linewidth': 2})  # 趨勢線顏色和粗細
+
+axes[0].set_title('溫度 vs PM2.5 散布圖：觀察集中趨勢', fontsize=14, fontweight='bold')
+axes[0].set_xlabel('LASS 溫度 (°C)', fontsize=12)
+axes[0].set_ylabel('LASS PM25 濃度 (μg/m³)', fontsize=12)
+axes[0].grid(axis='y', linestyle=':', alpha=0.6)
+
+
+# b) LASS 濕度 (LASS_Humid) vs LASS PM2.5
+sns.regplot(x='LASS_Humid', y='LASS_PM25', data=df_eda, ax=axes[1],
+            scatter_kws={'alpha': 0.1, 'color': '#2ecc71'}, # 點的透明度和顏色
+            line_kws={'color': '#f39c12', 'linewidth': 2})  # 趨勢線顏色和粗細
+
+axes[1].set_title('濕度 vs PM2.5 散布圖：觀察集中趨勢', fontsize=14, fontweight='bold')
+axes[1].set_xlabel('LASS 濕度 (%)', fontsize=12)
+axes[1].set_ylabel('LASS PM25 濃度 (μg/m³)', fontsize=12)
+axes[1].grid(axis='y', linestyle=':', alpha=0.6)
+
+plt.tight_layout(pad=3.0) # 自動調整子圖間距
+plt.show()
+print("氣象特徵 vs PM2.5 散布圖 (優化) 繪製完成。")
+
+# ----------------------------------------------------------------------
+# 5. 任務三：相關係數熱圖 (Correlation Heatmap) - 報告優化
+# ----------------------------------------------------------------------
+
+print("\n--- 6. 繪製相關係數熱圖 (優化版) ---")
+# 選擇用於計算相關係數的數值欄位
+numeric_cols = ['LASS_PM25', 'LASS_Temp', 'LASS_Humid', 'EPA_PM25', 'AQI', 'Wind_Speed']
+
+# 確保欄位存在且是數值型，並只選取有效欄位
+existing_numeric_cols = [col for col in numeric_cols if col in df.columns]
+df_corr = df[existing_numeric_cols].copy()
+
+# 將欄位轉換為數值，非數值轉為 NaN
+for col in ['EPA_PM25', 'AQI', 'Wind_Speed']:
+    if col in df_corr.columns:
+        df_corr[col] = pd.to_numeric(df_corr[col], errors='coerce')
+
+# 計算相關係數矩陣 (Correlation Matrix)
+corr_matrix = df_corr.corr()
+
+plt.figure(figsize=(10, 9))
+# 使用 seaborn 繪製熱圖
+ax = sns.heatmap(
+    corr_matrix,
+    annot=True,          # 顯示相關係數數值
+    cmap='viridis',      # 更改為更具專業感的顏色方案
+    fmt=".2f",           # 數值格式，保留兩位小數
+    linewidths=.5,       # 線寬
+    linecolor='black',   # 增加格子線
+    annot_kws={"fontsize": 10},
+)
+
+# 獲取顏色條對象並設定標籤
+cbar = ax.collections[0].colorbar
+# 這裡也不需要手動指定 fontproperties 了，因為已經全域設定
+cbar.ax.set_ylabel('相關係數 (Correlation Coefficient)', rotation=270, labelpad=15)
+
+# 設定標題
+plt.title('特徵相關係數熱圖：多維度特徵關係分析', fontsize=16, fontweight='bold')
+
+plt.show()
+print("相關係數熱圖 (優化) 繪製完成。")
+
+print("\n所有要求的 EDA 圖表已成功生成並優化，更適合報告使用！")

@@ -1,0 +1,91 @@
+import requests
+import pandas as pd
+import json
+import time
+
+print("=" * 80)
+print("🛰️ LASS/AirBox 資料爬蟲 (穩定版 - Static Feed)")
+print("=" * 80)
+
+# LASS 官方最新的靜態資料源 (這是最穩定的來源)
+# 來源包含：LASS 自建節點、Edimax AirBox 等
+TARGET_URL = "https://pm25.lass-net.org/data/last-all-airbox.json"
+
+print(f"📥 正在從 {TARGET_URL} 下載資料...")
+
+try:
+    # 1. 發送請求
+    response = requests.get(TARGET_URL, timeout=30)
+
+    if response.status_code == 200:
+        data = response.json()
+        print("✓ 下載成功！正在解析資料...")
+
+        # 2. 解析 JSON 結構
+        # LASS 的結構通常是 {"feeds": [...]}
+        if 'feeds' in data:
+            records = data['feeds']
+        else:
+            # 萬一結構不同，嘗試直接讀取
+            records = data
+
+        print(f"✓ 取得 {len(records)} 筆感測器資料")
+
+        # 3. 轉換為 DataFrame
+        df = pd.DataFrame(records)
+
+        # 4. 資料清理與篩選
+        # 我們主要需要: ID, 時間, PM2.5, 經緯度
+
+        # 挑選關鍵欄位 (如果存在)
+        cols_to_keep = ['device_id', 'timestamp', 's_d0', 'gps_lat', 'gps_lon', 'SiteName', 'app']
+        # s_d0 通常是 PM2.5 的數值
+
+        # 檢查欄位是否存在
+        available_cols = [c for c in cols_to_keep if c in df.columns]
+        df_clean = df[available_cols].copy()
+
+        # 重新命名欄位以便理解
+        rename_dict = {
+            's_d0': 'pm25',
+            'gps_lat': 'lat',
+            'gps_lon': 'lon',
+            'timestamp': 'time'
+        }
+        df_clean.rename(columns=rename_dict, inplace=True)
+
+        # 過濾掉沒有 PM2.5 數值或沒有經緯度的資料
+        df_clean = df_clean.dropna(subset=['pm25', 'lat', 'lon'])
+
+        # 轉換數值型態
+        df_clean['pm25'] = pd.to_numeric(df_clean['pm25'], errors='coerce')
+        df_clean['lat'] = pd.to_numeric(df_clean['lat'], errors='coerce')
+        df_clean['lon'] = pd.to_numeric(df_clean['lon'], errors='coerce')
+
+        # 簡單過濾異常值 (台灣範圍 + 合理 PM2.5)
+        # 台灣緯度約 21-26, 經度 119-122
+        df_clean = df_clean[
+            (df_clean['lat'].between(21, 26)) &
+            (df_clean['lon'].between(119, 123)) &
+            (df_clean['pm25'] >= 0) &
+            (df_clean['pm25'] < 1000)
+        ]
+
+        print(f"✓ 清理後有效資料: {len(df_clean)} 筆")
+        print(f"  - PM2.5 平均值: {df_clean['pm25'].mean():.2f}")
+        print(f"  - 涵蓋範圍: 緯度 {df_clean['lat'].min():.2f}~{df_clean['lat'].max():.2f}")
+
+        # 5. 儲存資料
+        output_file = 'lass_latest_clean.csv'
+        df_clean.to_csv(output_file, index=False, encoding='utf-8-sig')
+
+        print("\n" + "=" * 80)
+        print(f"✅ 成功！資料已儲存為: {output_file}")
+        print("=" * 80)
+        print(df_clean.head())
+
+    else:
+        print(f"❌ 下載失敗，HTTP 狀態碼: {response.status_code}")
+
+except Exception as e:
+    print(f"❌ 發生錯誤: {str(e)}")

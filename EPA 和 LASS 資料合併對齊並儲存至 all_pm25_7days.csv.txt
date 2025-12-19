@@ -1,0 +1,133 @@
+import pandas as pd
+import os
+
+print("=" * 80)
+print("🔗 步驟 3.5：環保署與 LASS 資料合併與對齊工具")
+print("=" * 80)
+
+# 定義輸入和輸出檔案名稱
+EPA_FILE = 'epa_historical_data.csv'
+LASS_FILE = 'lass_latest_clean.csv'
+OUTPUT_FILE = 'all_pm25_7days.csv'
+
+# --- 1. 載入 EPA 資料 (長期歷史數據) ---
+if not os.path.exists(EPA_FILE):
+    print(f"❌ 錯誤: 找不到 {EPA_FILE}。請先執行環保署合併工具。")
+    # 如果找不到，這裡可以假設它已被清理並重新命名，改嘗試讀取 'epadata_raw.csv'
+    # 根據你的建議，我們假設 'epa_historical_data.csv' 已經生成
+    # 但為了安全起見，若找不到就停止
+    exit()
+
+try:
+    df_epa = pd.read_csv(EPA_FILE, encoding='utf-8-sig')
+    print(f"✓ 載入 EPA 資料 (來源: {EPA_FILE}): {len(df_epa):,} 筆")
+
+    # 標準化 EPA 時間欄位：從 'datacreationdate' 轉換為 UTC 時間
+    if 'datacreationdate' in df_epa.columns:
+        df_epa['Timestamp_Aligned_Hour'] = pd.to_datetime(df_epa['datacreationdate'], errors='coerce', utc=True)
+        # 僅保留小時精度的時間戳，用於對齊
+        df_epa['Timestamp_Aligned_Hour'] = df_epa['Timestamp_Aligned_Hour'].dt.floor('H')
+        df_epa = df_epa.rename(columns={'pm2.5_avg': 'EPA_PM25', 'pm2.5': 'EPA_PM25_Raw'})
+        # 選擇主要特徵：時間、測站、PM2.5、AQI, 氣象數據等
+        epa_cols_to_keep = ['Timestamp_Aligned_Hour', 'sitename', 'siteid', 'EPA_PM25', 'AQI', 'WindSpeed', 'WIND_DIREC']
+        df_epa = df_epa[[c for c in epa_cols_to_keep if c in df_epa.columns]]
+        df_epa.dropna(subset=['Timestamp_Aligned_Hour'], inplace=True)
+        print(f"  - 清理後 EPA 資料: {len(df_epa):,} 筆")
+    else:
+        print("❌ 錯誤: EPA 資料缺少 'datacreationdate' 欄位。")
+        exit()
+
+except Exception as e:
+    print(f"❌ 載入 EPA 資料時發生錯誤: {e}")
+    exit()
+
+
+# --- 2. 載入 LASS 資料 (最新感測器數據) ---
+if not os.path.exists(LASS_FILE):
+    print(f"❌ 警告: 找不到 {LASS_FILE}。將只使用 EPA 數據進行 EDA。")
+    df_lass = pd.DataFrame() # 建立一個空的 DataFrame
+else:
+    try:
+        df_lass = pd.read_csv(LASS_FILE, encoding='utf-8-sig')
+        print(f"✓ 載入 LASS 資料 (來源: {LASS_FILE}): {len(df_lass):,} 筆")
+
+        # 標準化 LASS 時間欄位：從 'time' 轉換為 UTC 時間
+        if 'time' in df_lass.columns:
+            # LASS 時間戳通常是 Unix epoch 或標準 ISO 格式
+            df_lass['Timestamp_Aligned_Hour'] = pd.to_datetime(df_lass['time'], errors='coerce', utc=True)
+            # 僅保留小時精度的時間戳，用於對齊
+            df_lass['Timestamp_Aligned_Hour'] = df_lass['Timestamp_Aligned_Hour'].dt.floor('H')
+
+            # 重新命名 LASS 特徵
+            df_lass = df_lass.rename(columns={'pm25': 'LASS_PM25', 'temp': 'LASS_Temp', 'humidity': 'LASS_Humid', 'lat': 'LASS_Lat', 'lon': 'LASS_Lon'})
+
+            # 確保 'LASS_Temp' 和 'LASS_Humid' 存在（LASS 數據可能不總是包含這些）
+            # 這裡我們先假設 LASS 數據中還有其他環境特徵，如果沒有則需在 EDA 腳本中調整
+            lass_cols_to_keep = ['Timestamp_Aligned_Hour', 'device_id', 'LASS_PM25', 'LASS_Temp', 'LASS_Humid', 'LASS_Lat', 'LASS_Lon']
+            # 過濾掉不存在的欄位，防止錯誤
+            df_lass = df_lass[[c for c in lass_cols_to_keep if c in df_lass.columns]]
+            df_lass.dropna(subset=['Timestamp_Aligned_Hour', 'LASS_PM25'], inplace=True)
+            print(f"  - 清理後 LASS 資料: {len(df_lass):,} 筆")
+
+        else:
+            print("❌ 錯誤: LASS 資料缺少 'time' 欄位。跳過 LASS 合併。")
+            df_lass = pd.DataFrame()
+
+    except Exception as e:
+        print(f"❌ 載入 LASS 資料時發生錯誤: {e}")
+        df_lass = pd.DataFrame()
+
+
+# --- 3. 合併資料 (使用時間對齊) ---
+if len(df_lass) > 0 and len(df_epa) > 0:
+    print("\n--- 3. 合併與對齊資料 ---")
+
+    # 這裡我們需要一個策略來合併，通常是將LASS數據對接到最近的EPA測站
+    # 但最簡單的做法是依賴時間戳進行簡單的外部合併（如果有多個點位，就會有重複）
+    # 因為最終目標是 EDA，我們只依賴時間戳進行合併，這在不同測站數據上會產生大量重複
+    # 更好的方法是在空間上進行匹配，但這超出簡單腳本範圍。
+    # 為了實現你的「左右資料進行時間對齊」，我們將 LASS 數據的平均值與 EPA 數據合併。
+
+    # 步驟 3a: 計算 LASS 數據的每小時平均值 (因為 LASS 有很多點位)
+    # LASS 的 temp/humid/pm25 可能只有一組，如果有多組，先平均
+    df_lass_agg = df_lass.groupby('Timestamp_Aligned_Hour').agg(
+        LASS_PM25=('LASS_PM25', 'mean'),
+        LASS_Temp=('LASS_Temp', 'mean'),
+        LASS_Humid=('LASS_Humid', 'mean'),
+    ).reset_index()
+
+    print(f"  - LASS 每小時聚合後: {len(df_lass_agg):,} 筆")
+
+    # 步驟 3b: 將聚合後的 LASS 數據與 EPA 數據進行時間對齊合併
+    # 使用左合併 (Left Merge)，以 EPA 數據為主，確保所有 EPA 記錄都在
+    df_merged_all = pd.merge(
+        df_epa,
+        df_lass_agg,
+        on='Timestamp_Aligned_Hour',
+        how='left'
+    )
+
+    # 由於你的 EDA 腳本依賴 LASS 欄位（LASS_PM25, LASS_Temp, LASS_Humid），
+    # 且你的 EDA 程式碼讀取的是 `all_pm25_7days.csv`，所以我們只保留需要的欄位。
+
+    # 最終決定：為了滿足 EDA 腳本，我們保留所有欄位
+    print(f"  - EPA 與 LASS 合併後總筆數: {len(df_merged_all):,} 筆")
+
+elif len(df_epa) > 0:
+    print("\n⚠️ 僅使用 EPA 資料。LASS 資料缺失或讀取失敗。")
+    df_merged_all = df_epa
+    # 補上 LASS 欄位，避免 EDA 程式碼報錯
+    for col in ['LASS_PM25', 'LASS_Temp', 'LASS_Humid']:
+        df_merged_all[col] = pd.NA
+else:
+    print("\n❌ 合併失敗。EPA 和 LASS 資料都不可用。")
+    exit()
+
+# --- 4. 儲存最終結果 ---
+print("\n--- 4. 儲存合併結果 ---")
+df_merged_all.to_csv(OUTPUT_FILE, index=False, encoding='utf-8-sig')
+
+print(f"✅ 成功！已將 EPA 和 LASS 資料合併對齊並儲存至: **{OUTPUT_FILE}**")
+print(f"  - 總欄位: {list(df_merged_all.columns)}")
+print(f"  - 資料筆數: {len(df_merged_all):,}")
+print("=" * 80)

@@ -1,0 +1,263 @@
+import pandas as pd
+import glob
+import os
+from datetime import datetime
+
+print("=" * 80)
+print("🔧 環保署歷史資料 CSV 合併工具")
+print("=" * 80)
+
+# ============================================
+# 步驟 1：檢查上傳的檔案
+# ============================================
+print("\n📁 步驟 1：檢查上傳的 CSV 檔案...")
+
+# 尋找所有 CSV 檔案
+csv_files = glob.glob('*.csv')
+
+# 排除已處理的檔案
+exclude_files = ['epa_historical_data.csv', 'epadata_raw.csv', 'epadata_cleaned.csv']
+csv_files = [f for f in csv_files if f not in exclude_files]
+
+if len(csv_files) == 0:
+    print("\n❌ 找不到 CSV 檔案！")
+    print("\n請確認:")
+    print("1. 已從環保署網站下載 CSV 檔案")
+    print("2. 已上傳檔案到 Colab（點擊左側「📁」圖示 → 上傳）")
+    print("3. 檔案名稱包含 .csv")
+    print("\n💡 上傳方法:")
+    print("   - 點擊 Colab 左側的「檔案」圖示（📁）")
+    print("   - 點擊「上傳到工作階段儲存空間」")
+    print("   - 選擇你下載的所有 CSV 檔案")
+else:
+    print(f"✓ 找到 {len(csv_files)} 個 CSV 檔案:")
+    for i, file in enumerate(csv_files, 1):
+        file_size = os.path.getsize(file) / (1024 * 1024)  # MB
+        print(f"   {i}. {file} ({file_size:.2f} MB)")
+
+# ============================================
+# 步驟 2：讀取並合併所有檔案
+# ============================================
+if len(csv_files) > 0:
+    print("\n" + "=" * 80)
+    print("📊 步驟 2：讀取並合併資料...")
+    print("=" * 80)
+
+    all_dfs = []
+    file_stats = []
+
+    for file in csv_files:
+        print(f"\n處理 {file}...", end=' ')
+        try:
+            # 嘗試不同的編碼方式
+            for encoding in ['utf-8-sig', 'utf-8', 'big5', 'cp950']:
+                try:
+                    df = pd.read_csv(file, encoding=encoding)
+                    break
+                except:
+                    continue
+
+            if df is not None and len(df) > 0:
+                all_dfs.append(df)
+                file_stats.append({
+                    'file': file,
+                    'records': len(df),
+                    'columns': list(df.columns)
+                })
+                print(f"✓ {len(df):,} 筆")
+            else:
+                print("✗ 讀取失敗（空檔案）")
+
+        except Exception as e:
+            print(f"✗ 錯誤: {str(e)}")
+
+    # ============================================
+    # 步驟 3：合併與去重
+    # ============================================
+    if len(all_dfs) > 0:
+        print("\n" + "=" * 80)
+        print("🔄 步驟 3：合併與去重...")
+        print("=" * 80)
+
+        # 合併所有資料
+        df_merged = pd.concat(all_dfs, ignore_index=True)
+        print(f"\n✓ 初步合併: {len(df_merged):,} 筆")
+
+        # 檢查欄位
+        print(f"✓ 資料欄位: {list(df_merged.columns)}")
+
+        # 去除重複資料（根據時間和測站）
+        original_count = len(df_merged)
+
+        if 'datacreationdate' in df_merged.columns and 'siteid' in df_merged.columns:
+            df_merged = df_merged.drop_duplicates(subset=['datacreationdate', 'siteid'])
+            duplicates_removed = original_count - len(df_merged)
+            print(f"✓ 去除重複: {duplicates_removed:,} 筆")
+        else:
+            print("⚠️ 找不到時間或測站欄位，跳過去重")
+
+        print(f"✓ 最終筆數: {len(df_merged):,} 筆")
+
+        # ============================================
+        # 步驟 4：資料品質檢查
+        # ============================================
+        print("\n" + "=" * 80)
+        print("📋 步驟 4：資料品質檢查")
+        print("=" * 80)
+
+        # 時間範圍分析
+        if 'datacreationdate' in df_merged.columns:
+            df_merged['Timestamp'] = pd.to_datetime(df_merged['datacreationdate'], errors='coerce')
+            valid_dates = df_merged['Timestamp'].notna()
+
+            if valid_dates.any():
+                min_date = df_merged.loc[valid_dates, 'Timestamp'].min()
+                max_date = df_merged.loc[valid_dates, 'Timestamp'].max()
+                time_span_days = (max_date - min_date).days
+
+                print(f"\n⏰ 時間範圍:")
+                print(f"   起始: {min_date}")
+                print(f"   結束: {max_date}")
+                print(f"   跨度: {time_span_days} 天 ({time_span_days/30:.1f} 個月)")
+
+                # 評估時間跨度
+                if time_span_days >= 365:
+                    print(f"   ✅ 已達 1 年（優秀！）")
+                elif time_span_days >= 90:
+                    print(f"   ✅ 已達 3 個月（良好）")
+                elif time_span_days >= 30:
+                    print(f"   ⚠️ 已達 1 個月（最低可行）")
+                else:
+                    print(f"   ⚠️ 不足 1 個月（建議補充）")
+
+        # 測站統計
+        if 'sitename' in df_merged.columns:
+            stations = df_merged['sitename'].nunique()
+            print(f"\n🏭 測站統計:")
+            print(f"   測站數量: {stations} 個")
+            print(f"   平均每站: {len(df_merged)/stations:.0f} 筆資料")
+
+            # 顯示資料最多的前 10 個測站
+            top_stations = df_merged['sitename'].value_counts().head(10)
+            print(f"\n   資料最多的測站:")
+            for i, (station, count) in enumerate(top_stations.items(), 1):
+                print(f"   {i}. {station}: {count:,} 筆")
+
+        # PM2.5 統計
+        pm25_found = False
+        for col in ['pm2.5_avg', 'pm2.5']:
+            if col in df_merged.columns:
+                df_merged['PM25_check'] = pd.to_numeric(df_merged[col], errors='coerce')
+                valid_pm25 = df_merged['PM25_check'].notna().sum()
+
+                if valid_pm25 > 0:
+                    print(f"\n📊 PM2.5 統計 (欄位: {col}):")
+                    print(f"   有效筆數: {valid_pm25:,} ({valid_pm25/len(df_merged)*100:.1f}%)")
+                    print(f"   缺失筆數: {len(df_merged) - valid_pm25:,}")
+                    print(f"   最小值: {df_merged['PM25_check'].min():.1f} μg/m³")
+                    print(f"   最大值: {df_merged['PM25_check'].max():.1f} μg/m³")
+                    print(f"   平均值: {df_merged['PM25_check'].mean():.1f} μg/m³")
+                    print(f"   中位數: {df_merged['PM25_check'].median():.1f} μg/m³")
+                    pm25_found = True
+
+                df_merged = df_merged.drop(columns=['PM25_check'])
+                break
+
+        if not pm25_found:
+            print(f"\n⚠️ 找不到 PM2.5 資料欄位")
+
+        # 資料完整度評估
+        if valid_dates.any() and 'sitename' in df_merged.columns:
+            print(f"\n📈 資料完整度評估:")
+            expected_records = stations * 24 * max(1, time_span_days)
+            actual_records = len(df_merged)
+            coverage = (actual_records / expected_records) * 100
+
+            print(f"   預期筆數: {expected_records:,} (測站×24小時×天數)")
+            print(f"   實際筆數: {actual_records:,}")
+            print(f"   完整度: {coverage:.1f}%")
+
+            if coverage >= 80:
+                print(f"   ✅ 資料完整度良好")
+            elif coverage >= 50:
+                print(f"   ⚠️ 資料有缺失，但仍可使用")
+            else:
+                print(f"   ⚠️ 資料缺失較多")
+
+        # ============================================
+        # 步驟 5：儲存合併結果
+        # ============================================
+        print("\n" + "=" * 80)
+        print("💾 步驟 5：儲存合併結果")
+        print("=" * 80)
+
+        output_file = 'epa_historical_data.csv'
+        df_merged.to_csv(output_file, index=False, encoding='utf-8-sig')
+
+        file_size = os.path.getsize(output_file) / (1024 * 1024)
+        print(f"\n✅ 已儲存至: {output_file}")
+        print(f"   檔案大小: {file_size:.2f} MB")
+        print(f"   資料筆數: {len(df_merged):,}")
+
+        # ============================================
+        # 步驟 6：資料預覽
+        # ============================================
+        print("\n" + "=" * 80)
+        print("👀 步驟 6：資料預覽（前 10 筆）")
+        print("=" * 80)
+        print(df_merged.head(10))
+
+        # ============================================
+        # 最終建議
+        # ============================================
+        print("\n" + "=" * 80)
+        print("🎯 完成！下一步操作建議")
+        print("=" * 80)
+
+        if time_span_days >= 30 and valid_pm25 > 10000:
+            print("""
+✅ 資料品質良好，可以開始建模！
+
+建議流程:
+1. 資料清理
+   - 將 epa_historical_data.csv 改名為 epadata_raw.csv
+   - 執行資料清理程式
+
+2. 準備 LASS 資料（如果有）
+   - 整合環保署和 LASS 資料
+
+3. 特徵工程
+   - 時間特徵（小時、星期、月份）
+   - 空間特徵（測站位置、縣市）
+   - 氣象特徵（風速、風向）
+
+4. 開始訓練模型
+   - XGBoost
+   - LightGBM
+            """)
+        elif time_span_days >= 30:
+            print("""
+⚠️ 資料時間範圍足夠，但 PM2.5 資料較少
+
+建議:
+1. 檢查資料欄位是否正確
+2. 或考慮下載更多月份的資料
+3. 仍可嘗試開始建模
+            """)
+        else:
+            print("""
+⚠️ 建議下載更多月份的資料
+
+目前資料不足 1 個月，建議:
+1. 回到環保署網站下載更多月份
+2. 目標: 至少 3 個月，理想 12 個月
+3. 上傳後重新執行此程式
+            """)
+
+    else:
+        print("\n❌ 沒有成功讀取任何檔案")
+        print("請檢查檔案格式和編碼")
+
+print("\n" + "=" * 80)
+print("✅ 程式執行完畢")
+print("=" * 80)

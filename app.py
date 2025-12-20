@@ -28,7 +28,7 @@ def get_chinese_font():
         try:
             with st.spinner("正在下載中文字體，請稍候..."):
                 urllib.request.urlretrieve(url, font_path)
-            st.success("字體下載完成！")
+            # st.success("字體下載完成！") # 隱藏提示訊息
         except Exception as e:
             st.warning(f"字體下載失敗，嘗試備用連結: {e}")
             # 備用連結: 文泉驛正黑 (較小較快)

@@ -18,10 +18,38 @@ import matplotlib.font_manager as fm
 # ==========================================
 st.set_page_config(page_title="臺灣空氣盒子PM2.5預測小助手", layout="wide", page_icon="🍃")
 
-# 中文字體設定 (嘗試多種常見中文字體)
-plt.rcParams['font.sans-serif'] = ['Microsoft JhengHei', 'PingFang TC', 'WenQuanYi Zen Hei', 'SimHei', 'Arial Unicode MS']
+# 自動下載與設定中文字體 (解決 Streamlit Cloud 亂碼問題)
+@st.cache_resource
+def get_chinese_font():
+    font_path = "NotoSansTC-Regular.otf"
+    if not os.path.exists(font_path):
+        import urllib.request
+        url = "https://github.com/googlefonts/noto-cjk/raw/main/Sans/OTF/TraditionalChinese/NotoSansTC-Regular.otf"
+        # 備用連結 (如果上面失敗)
+        # url = "https://github.com/minimaxir/miscellany/raw/master/font/NotoSansTC-Regular.otf" 
+        try:
+            with st.spinner("正在下載中文字體，請稍候..."):
+                urllib.request.urlretrieve(url, font_path)
+            st.success("字體下載完成！")
+        except Exception as e:
+            st.warning(f"字體下載失敗: {e}")
+            return None
+            
+    # 加入字體管理
+    fm.fontManager.addfont(font_path)
+    # 回傳字體名稱 (通常是 'Noto Sans TC')
+    return fm.FontProperties(fname=font_path).get_name()
+
+# 設定全域字體
+font_name = get_chinese_font()
+if font_name:
+    plt.rcParams['font.family'] = font_name
+    sns.set(font=font_name)
+else:
+    # fallback
+    plt.rcParams['font.sans-serif'] = ['Microsoft JhengHei', 'PingFang TC', 'WenQuanYi Zen Hei', 'SimHei']
+
 plt.rcParams['axes.unicode_minus'] = False
-sns.set(font='Microsoft JhengHei')
 
 # 用於備援的測站座標
 STATIONS_COORDS = {

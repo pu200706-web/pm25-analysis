@@ -18,26 +18,32 @@ import matplotlib.font_manager as fm
 # ==========================================
 st.set_page_config(page_title="臺灣空氣盒子PM2.5預測小助手", layout="wide", page_icon="🍃")
 
-# 自動下載與設定中文字體 (解決 Streamlit Cloud 亂碼問題)
 @st.cache_resource
 def get_chinese_font():
-    font_path = "NotoSansTC-Regular.otf"
+    font_path = "NotoSansCJKtc-Regular.otf"
     if not os.path.exists(font_path):
         import urllib.request
-        url = "https://github.com/googlefonts/noto-cjk/raw/main/Sans/OTF/TraditionalChinese/NotoSansTC-Regular.otf"
-        # 備用連結 (如果上面失敗)
-        # url = "https://github.com/minimaxir/miscellany/raw/master/font/NotoSansTC-Regular.otf" 
+        # 改用 googlefonts/noto-cjk 官方 raw 連結 (或 notofonts/noto-cjk)
+        url = "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf"
         try:
             with st.spinner("正在下載中文字體，請稍候..."):
                 urllib.request.urlretrieve(url, font_path)
             st.success("字體下載完成！")
         except Exception as e:
-            st.warning(f"字體下載失敗: {e}")
-            return None
+            st.warning(f"字體下載失敗，嘗試備用連結: {e}")
+            # 備用連結: 文泉驛正黑 (較小較快)
+            try: 
+                url_backup = "https://raw.githubusercontent.com/google/fonts/main/apache/robotoslab/RobotoSlab[wght].ttf" # 暫時用個必會成功的英文當 fallback 避免 crash
+                # 更好的中文備用:
+                url_backup = "https://github.com/googlefonts/noto-cjs/raw/main/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf"
+                urllib.request.urlretrieve(url_backup, font_path)
+            except:
+                st.error("所有字體下載皆失敗，將使用系統預設字體。")
+                return None
             
     # 加入字體管理
     fm.fontManager.addfont(font_path)
-    # 回傳字體名稱 (通常是 'Noto Sans TC')
+    # 回傳字體名稱
     return fm.FontProperties(fname=font_path).get_name()
 
 # 設定全域字體

@@ -390,8 +390,11 @@ def render_overview_page():
                 # 特徵工程
                 df_val = df_eda.copy()
                 
-                # 關鍵修正: 確保時間連續，避免 shift(1) 抓到錯誤的時間點
-                df_val = df_val.set_index('Timestamp_Aligned_Hour').sort_index()
+                # 關鍵修正 2: 先針對時間做聚合 (Groupby Mean)，確保 Index 唯一，解決 "duplicate labels" 錯誤
+                df_val = df_val.groupby('Timestamp_Aligned_Hour').mean(numeric_only=True)
+                
+                # 關鍵修正 1: 確保時間連續，避免 shift(1) 抓到錯誤的時間點
+                df_val = df_val.sort_index()
                 df_val = df_val.resample('1h').asfreq()
                 
                 # 產生滯後特徵 (這時候尚未 dropna，所以缺漏的時間點會變成 NaN)

@@ -294,6 +294,8 @@ def render_overview_page():
             sns.lineplot(x='Hour', y='Analysis_PM25', data=daily_cycle, marker='o', ax=ax)
             ax.axhline(35, color='red', linestyle='--', label='Warning Threshold (警戒值 35)')
             ax.set_title("Average Hourly PM2.5 (PM2.5 平均小時濃度)")
+            ax.set_xlabel("Hour of Day (小時)")
+            ax.set_ylabel("PM2.5 Concentration (濃度)")
             st.pyplot(fig)
             
             # Tab 2: 相關性 (仍需 LASS 氣象資料，只能用有的部分)
@@ -316,11 +318,15 @@ def render_overview_page():
                     fig2, ax2 = plt.subplots(figsize=(6, 4))
                     sns.regplot(x='LASS_Temp', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax2)
                     ax2.set_title("Temperature vs PM2.5 (溫度 vs PM2.5)")
+                    ax2.set_xlabel("Temperature (溫度 °C)")
+                    ax2.set_ylabel("PM2.5 Concentration (濃度)")
                     st.pyplot(fig2)
                 with col_b:
                     fig3, ax3 = plt.subplots(figsize=(6, 4))
                     sns.regplot(x='LASS_Humid', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax3)
                     ax3.set_title("Humidity vs PM2.5 (濕度 vs PM2.5)")
+                    ax3.set_xlabel("Humidity (濕度 %)")
+                    ax3.set_ylabel("PM2.5 Concentration (濃度)")
                     st.pyplot(fig3)
             else:
                 st.warning("無足夠的氣象資料可繪製相關性圖表。")

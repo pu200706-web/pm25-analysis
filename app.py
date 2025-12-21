@@ -267,48 +267,63 @@ def render_overview_page():
     try:
         df_hist = pd.read_csv('all_pm25_7days.csv', encoding='utf-8-sig', encoding_errors='replace', on_bad_lines='skip', engine='python')
         
-        # 簡單清理
-        required_cols = ['LASS_PM25', 'LASS_Temp', 'LASS_Humid', 'Timestamp_Aligned_Hour']
-        if all(col in df_hist.columns for col in required_cols):
-            df_eda = df_hist[required_cols].dropna()
+        # 簡單清理 (新增 EPA_PM25)
+        required_cols = ['EPA_PM25', 'LASS_PM25', 'LASS_Temp', 'LASS_Humid', 'Timestamp_Aligned_Hour']
+        if any(col in df_hist.columns for col in required_cols): # 放寬檢查
+            df_eda = df_hist.copy()
             
-            # 強制轉換為數值，非數值轉為 NaN
-            for col in ['LASS_PM25', 'LASS_Temp', 'LASS_Humid']:
-                df_eda[col] = pd.to_numeric(df_eda[col], errors='coerce')
+            # 強制轉換為數值
+            for col in ['EPA_PM25', 'LASS_PM25', 'LASS_Temp', 'LASS_Humid']:
+                if col in df_eda.columns:
+                    df_eda[col] = pd.to_numeric(df_eda[col], errors='coerce')
             
-            df_eda = df_eda.dropna() # 移除轉換後產生的 NaN
+            # 優先使用 EPA_PM25，若無則用 LASS_PM25
+            df_eda['Analysis_PM25'] = df_eda['EPA_PM25'].fillna(df_eda['LASS_PM25'])
+            
+            # 移除 Analysis_PM25 為空的資料
+            df_eda = df_eda.dropna(subset=['Analysis_PM25'])
 
             df_eda['Timestamp_Aligned_Hour'] = pd.to_datetime(df_eda['Timestamp_Aligned_Hour'], errors='coerce', utc=True)
             df_eda = df_eda.dropna(subset=['Timestamp_Aligned_Hour'])
             df_eda['Hour'] = df_eda['Timestamp_Aligned_Hour'].dt.hour
             
-            # Tab 1: 日週期
+            # Tab 1: 日週期 (改用 Analysis_PM25)
             st.subheader("PM2.5 日週期變化")
-            daily_cycle = df_eda.groupby('Hour')['LASS_PM25'].mean().reset_index()
+            daily_cycle = df_eda.groupby('Hour')['Analysis_PM25'].mean().reset_index()
             fig, ax = plt.subplots(figsize=(10, 4))
-            sns.lineplot(x='Hour', y='LASS_PM25', data=daily_cycle, marker='o', ax=ax)
+            sns.lineplot(x='Hour', y='Analysis_PM25', data=daily_cycle, marker='o', ax=ax)
             ax.axhline(35, color='red', linestyle='--', label='警戒值 (35)')
-            ax.set_title("PM2.5 平均小時濃度")
+            ax.set_title("PM2.5 平均小時濃度 (EPA/LASS 整合)")
             st.pyplot(fig)
             
-            # Tab 2: 相關性
-            st.subheader("氣象特徵相關性")
+            # Tab 2: 相關性 (仍需 LASS 氣象資料，只能用有的部分)
+            st.subheader("氣象特徵相關性 (僅顯示有氣象資料的數據)")
             col_a, col_b = st.columns(2)
             
-            # 安全抽樣
-            sample_n = min(1000, len(df_eda))
-            df_sample = df_eda.sample(n=sample_n, random_state=42)
+            # 過濾出有氣象資料的子集
+            weather_cols = [c for c in ['LASS_Temp', 'LASS_Humid'] if c in df_eda.columns]
+            if weather_cols:
+                df_weather = df_eda.dropna(subset=weather_cols)
+            else:
+                df_weather = pd.DataFrame()
             
-            with col_a:
-                fig2, ax2 = plt.subplots(figsize=(6, 4))
-                sns.regplot(x='LASS_Temp', y='LASS_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax2)
-                ax2.set_title("溫度 vs PM2.5")
-                st.pyplot(fig2)
-            with col_b:
-                fig3, ax3 = plt.subplots(figsize=(6, 4))
-                sns.regplot(x='LASS_Humid', y='LASS_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax3)
-                ax3.set_title("濕度 vs PM2.5")
-                st.pyplot(fig3)
+            if not df_weather.empty and len(weather_cols) == 2:
+                # 安全抽樣
+                sample_n = min(1000, len(df_weather))
+                df_sample = df_weather.sample(n=sample_n, random_state=42)
+                
+                with col_a:
+                    fig2, ax2 = plt.subplots(figsize=(6, 4))
+                    sns.regplot(x='LASS_Temp', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax2)
+                    ax2.set_title("溫度 vs PM2.5")
+                    st.pyplot(fig2)
+                with col_b:
+                    fig3, ax3 = plt.subplots(figsize=(6, 4))
+                    sns.regplot(x='LASS_Humid', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax3)
+                    ax3.set_title("濕度 vs PM2.5")
+                    st.pyplot(fig3)
+            else:
+                st.warning("無足夠的氣象資料可繪製相關性圖表。")
                 
         else:
             st.warning("歷史資料欄位不符合預期，無法顯示 EDA 圖表。")
@@ -374,15 +389,24 @@ def render_overview_page():
             if 'df_eda' in locals() and not df_eda.empty:
                 # 特徵工程
                 df_val = df_eda.copy()
-                df_val = df_val.sort_values('Timestamp_Aligned_Hour')
-                df_val['pm25_t1'] = df_val['LASS_PM25'].shift(1)
+                
+                # 關鍵修正: 確保時間連續，避免 shift(1) 抓到錯誤的時間點
+                df_val = df_val.set_index('Timestamp_Aligned_Hour').sort_index()
+                df_val = df_val.resample('1h').asfreq()
+                
+                # 產生滯後特徵 (這時候尚未 dropna，所以缺漏的時間點會變成 NaN)
+                df_val['pm25_t1'] = df_val['Analysis_PM25'].shift(1)
+                
+                # 恢復一般欄位
+                df_val = df_val.reset_index()
+                
                 df_val['month'] = df_val['Timestamp_Aligned_Hour'].dt.month
                 df_val['weekday'] = df_val['Timestamp_Aligned_Hour'].dt.weekday
                 df_val['is_weekend'] = df_val['weekday'].apply(lambda x: 1 if x >= 5 else 0)
                 df_val['site_id'] = 0 # 假設單一站點或通用模型
                 
-                # 移除缺失值 (因 shift 產生)
-                df_val = df_val.dropna(subset=['pm25_t1', 'LASS_PM25'])
+                # 移除缺失值 (因 shift 產生 或原本 resample 的空值)
+                df_val = df_val.dropna(subset=['pm25_t1', 'Analysis_PM25'])
                 
                 # 準備輸入特徵
                 X_val = pd.DataFrame()
@@ -394,19 +418,32 @@ def render_overview_page():
                 
                 # 預測
                 df_val['Predicted'] = model.predict(X_val)
-                df_val['Actual'] = df_val['LASS_PM25']
+                df_val['Actual'] = df_val['Analysis_PM25']
                 
+                # 優化 1: 數據抽樣 (解決卡頓問題)
+                if len(df_val) > 2000:
+                    df_viz = df_val.sample(n=2000, random_state=42)
+                else:
+                    df_viz = df_val
+                
+                # 優化 2: 顏色與視覺調整 (解決顏色混淆)
                 # 繪製 預測 vs 實際 散布圖
-                fig_res = px.scatter(df_val, x='Actual', y='Predicted', 
-                                     title="預測值 vs 實際值 PM2.5",
+                fig_res = px.scatter(df_viz, x='Actual', y='Predicted', 
+                                     title="預測值 vs 實際值 PM2.5 (隨機抽樣 2000 筆)",
                                      labels={'Actual': '實際值', 'Predicted': '預測值'},
-                                     opacity=0.5, trendline="ols")
+                                     opacity=0.3, # 降低透明度
+                                     trendline="ols",
+                                     trendline_color_override="red") # 趨勢線改紅色
+                
+                # 設定點的顏色與大小
+                fig_res.update_traces(marker=dict(size=5, color='royalblue'),
+                                      selector=dict(mode='markers'))
                 
                 # 加入 y=x 參考線
                 max_val = max(df_val['Actual'].max(), df_val['Predicted'].max())
                 fig_res.add_shape(type="line",
                     x0=0, y0=0, x1=max_val, y1=max_val,
-                    line=dict(color="Red", width=2, dash="dash"),
+                    line=dict(color="Green", width=2, dash="dash"), # 改成綠色虛線
                 )
                 
                 st.plotly_chart(fig_res, use_container_width=True)
@@ -691,6 +728,40 @@ def render_prediction_page():
             
             sim_pm25 = st.slider("假設現在 PM2.5", 0, 100, int(current_pm))
             sim_temp = st.slider("假設溫度 (°C)", 10.0, 40.0, 26.0)
+            
+            if st.button("計算模擬結果"):
+                # 構造模擬輸入
+                sim_input_data = {
+                    'pm25_t1': sim_pm25,
+                    'hour': (datetime.now() + timedelta(hours=1)).hour,
+                    'month': datetime.now().month,
+                    'weekday': datetime.now().weekday(),
+                    'is_weekend': 1 if datetime.now().weekday() >= 5 else 0,
+                    'site_id': 0,
+                    'temperature': sim_temp,
+                    # 'humidity': 75.0 
+                }
+                
+                # 轉成 DataFrame
+                df_sim = pd.DataFrame([sim_input_data])
+                final_sim_input = pd.DataFrame()
+                for f in feature_names:
+                    if f in df_sim.columns:
+                        final_sim_input[f] = df_sim[f]
+                    else:
+                        final_sim_input[f] = 0
+                
+                try:
+                    sim_pred = model.predict(final_sim_input)[0]
+                    diff = sim_pred - pred_pm
+                    st.metric("模擬預測值 (+1H)", f"{sim_pred:.1f}", delta=f"{diff:+.1f} (與原預測差異)")
+                    
+                    if sim_pred > 35:
+                        st.error("⚠️ 警告：在此情境下，空氣品質將轉差！")
+                    else:
+                        st.success("✅ 在此情境下，空氣品質維持良好。")
+                except:
+                    st.warning("模型預測失敗，請檢查模型是否載入。")
 
 # ==========================================
 # 🚀 主程式導航

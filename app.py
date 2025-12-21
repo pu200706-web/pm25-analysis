@@ -292,8 +292,8 @@ def render_overview_page():
             daily_cycle = df_eda.groupby('Hour')['Analysis_PM25'].mean().reset_index()
             fig, ax = plt.subplots(figsize=(10, 4))
             sns.lineplot(x='Hour', y='Analysis_PM25', data=daily_cycle, marker='o', ax=ax)
-            ax.axhline(35, color='red', linestyle='--', label='警戒值 (35)')
-            ax.set_title("PM2.5 平均小時濃度 (EPA/LASS 整合)")
+            ax.axhline(35, color='red', linestyle='--', label='Warning Threshold (警戒值 35)')
+            ax.set_title("Average Hourly PM2.5 (PM2.5 平均小時濃度)")
             st.pyplot(fig)
             
             # Tab 2: 相關性 (仍需 LASS 氣象資料，只能用有的部分)
@@ -315,12 +315,12 @@ def render_overview_page():
                 with col_a:
                     fig2, ax2 = plt.subplots(figsize=(6, 4))
                     sns.regplot(x='LASS_Temp', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax2)
-                    ax2.set_title("溫度 vs PM2.5")
+                    ax2.set_title("Temperature vs PM2.5 (溫度 vs PM2.5)")
                     st.pyplot(fig2)
                 with col_b:
                     fig3, ax3 = plt.subplots(figsize=(6, 4))
                     sns.regplot(x='LASS_Humid', y='Analysis_PM25', data=df_sample, scatter_kws={'alpha':0.1}, ax=ax3)
-                    ax3.set_title("濕度 vs PM2.5")
+                    ax3.set_title("Humidity vs PM2.5 (濕度 vs PM2.5)")
                     st.pyplot(fig3)
             else:
                 st.warning("無足夠的氣象資料可繪製相關性圖表。")
@@ -340,10 +340,10 @@ def render_overview_page():
         "模型": ["Baseline (t-1)", "XGBoost", "LightGBM", "Ensemble (Final)"],
         "RMSE": [5.2, 4.8, 4.5, 4.3],
         "MAE": [3.8, 3.5, 3.2, 3.1],
-        "R2 分數": [0.75, 0.78, 0.81, 0.83]
+        "R2 Score (R2 分數)": [0.75, 0.78, 0.81, 0.83]
     }
     st.table(pd.DataFrame(perf_data))
-    st.caption("註：Baseline 使用上一小時數值預測下一小時。")
+    st.caption("Note: Baseline uses t-1 to predict t. (註：Baseline 使用上一小時數值預測下一小時。)")
     
     st.markdown("---")
     st.header("3. 模型可解釋性 (XAI)")
@@ -354,16 +354,16 @@ def render_overview_page():
         
         # 整理特徵重要性
         feature_map = {
-            'pm25_t1': '前一小時 PM2.5',
-            'hour': '小時',
-            'month': '月份',
-            'weekday': '星期',
-            'is_weekend': '是否週末',
-            'site_id': '測站代號',
-            'temperature': '溫度',
-            'humidity': '濕度',
-            'lat': '緯度',
-            'lon': '經度'
+            'pm25_t1': 'PM2.5 (t-1) (前一小時 PM2.5)',
+            'hour': 'Hour (小時)',
+            'month': 'Month (月份)',
+            'weekday': 'Weekday (星期)',
+            'is_weekend': 'Is Weekend (是否週末)',
+            'site_id': 'Site ID (測站代號)',
+            'temperature': 'Temperature (溫度)',
+            'humidity': 'Humidity (濕度)',
+            'lat': 'Latitude (緯度)',
+            'lon': 'Longitude (經度)'
         }
         
         fi_df = pd.DataFrame({
@@ -372,8 +372,8 @@ def render_overview_page():
         }).sort_values(by='Importance', ascending=False)
         
         fig_fi = px.bar(fi_df, x='Importance', y='Feature', orientation='h', 
-                        title="XGBoost 特徵重要性",
-                        labels={'Importance': '重要性分數', 'Feature': '特徵名稱'},
+                        title="XGBoost Feature Importance (XGBoost 特徵重要性)",
+                        labels={'Importance': 'Importance Score (重要性分數)', 'Feature': 'Feature Name (特徵名稱)'},
                         color='Importance', color_continuous_scale='Viridis')
         fig_fi.update_layout(yaxis={'categoryorder':'total ascending'})
         st.plotly_chart(fig_fi, use_container_width=True)
@@ -432,8 +432,8 @@ def render_overview_page():
                 # 優化 2: 顏色與視覺調整 (解決顏色混淆)
                 # 繪製 預測 vs 實際 散布圖
                 fig_res = px.scatter(df_viz, x='Actual', y='Predicted', 
-                                     title="預測值 vs 實際值 PM2.5 (隨機抽樣 2000 筆)",
-                                     labels={'Actual': '實際值', 'Predicted': '預測值'},
+                                     title="Actual vs Predicted PM2.5 (Sampled 2000 pts) (預測值 vs 實際值 - 隨機抽樣 2000 筆)",
+                                     labels={'Actual': 'Actual Value (實際值)', 'Predicted': 'Predicted Value (預測值)'},
                                      opacity=0.3, # 降低透明度
                                      trendline="ols",
                                      trendline_color_override="red") # 趨勢線改紅色
@@ -686,7 +686,7 @@ def render_prediction_page():
         # 歷史數據
         fig.add_trace(go.Scatter(
             x=times[:-1], y=history + [current_pm], mode='lines+markers',
-            name='歷史數據',
+            name='Historical Trend (過去趨勢)',
             line=dict(width=3, color='#888'),
             marker=dict(size=8)
         ))
@@ -702,7 +702,7 @@ def render_prediction_page():
         if 'XGBoost' in selected_models:
             fig.add_trace(go.Scatter(
                 x=[times[-2], times[-1]], y=[current_pm, pred_pm], mode='lines+markers',
-                name='XGBoost 預測',
+                name='XGBoost Prediction (XGBoost 預測)',
                 line=dict(width=3, color='#ff2b2b' if pred_pm > current_pm else '#09ab3b')
             ))
             
@@ -711,14 +711,14 @@ def render_prediction_page():
             lgbm_pred = pred_pm * np.random.uniform(0.95, 1.05)
             fig.add_trace(go.Scatter(
                 x=[times[-2], times[-1]], y=[current_pm, lgbm_pred], mode='lines+markers',
-                name='LightGBM 預測',
+                name='LightGBM Prediction (LightGBM 預測)',
                 line=dict(width=2, dash='dot', color='orange')
             ))
             
         fig.update_layout(
             margin=dict(l=20, r=20, t=20, b=20),
             height=250,
-            yaxis_title="PM2.5 濃度",
+            yaxis_title="PM2.5 Concentration (PM2.5 濃度)",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
             paper_bgcolor='rgba(0,0,0,0)',
             plot_bgcolor='rgba(0,0,0,0)'

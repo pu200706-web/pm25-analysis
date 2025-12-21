@@ -732,39 +732,39 @@ def render_prediction_page():
             sim_pm25 = st.slider("假設現在 PM2.5", 0, 100, int(current_pm))
             sim_temp = st.slider("假設溫度 (°C)", 10.0, 40.0, 26.0)
             
-            if st.button("計算模擬結果"):
-                # 構造模擬輸入
-                sim_input_data = {
-                    'pm25_t1': sim_pm25,
-                    'hour': (datetime.now() + timedelta(hours=1)).hour,
-                    'month': datetime.now().month,
-                    'weekday': datetime.now().weekday(),
-                    'is_weekend': 1 if datetime.now().weekday() >= 5 else 0,
-                    'site_id': 0,
-                    'temperature': sim_temp,
-                    # 'humidity': 75.0 
-                }
-                
-                # 轉成 DataFrame
-                df_sim = pd.DataFrame([sim_input_data])
-                final_sim_input = pd.DataFrame()
-                for f in feature_names:
-                    if f in df_sim.columns:
-                        final_sim_input[f] = df_sim[f]
-                    else:
-                        final_sim_input[f] = 0
-                
-                try:
-                    sim_pred = model.predict(final_sim_input)[0]
-                    diff = sim_pred - pred_pm
-                    st.metric("模擬預測值 (+1H)", f"{sim_pred:.1f}", delta=f"{diff:+.1f} (與原預測差異)")
-                    
-                    if sim_pred > 35:
-                        st.error("⚠️ 警告：在此情境下，空氣品質將轉差！")
-                    else:
-                        st.success("✅ 在此情境下，空氣品質維持良好。")
-                except:
-                    st.warning("模型預測失敗，請檢查模型是否載入。")
+            # if st.button("計算模擬結果"):
+            #     # 構造模擬輸入
+            #     sim_input_data = {
+            #         'pm25_t1': sim_pm25,
+            #         'hour': (datetime.now() + timedelta(hours=1)).hour,
+            #         'month': datetime.now().month,
+            #         'weekday': datetime.now().weekday(),
+            #         'is_weekend': 1 if datetime.now().weekday() >= 5 else 0,
+            #         'site_id': 0,
+            #         'temperature': sim_temp,
+            #         # 'humidity': 75.0 
+            #     }
+            #     
+            #     # 轉成 DataFrame
+            #     df_sim = pd.DataFrame([sim_input_data])
+            #     final_sim_input = pd.DataFrame()
+            #     for f in feature_names:
+            #         if f in df_sim.columns:
+            #             final_sim_input[f] = df_sim[f]
+            #         else:
+            #             final_sim_input[f] = 0
+            #     
+            #     try:
+            #         sim_pred = model.predict(final_sim_input)[0]
+            #         diff = sim_pred - pred_pm
+            #         st.metric("模擬預測值 (+1H)", f"{sim_pred:.1f}", delta=f"{diff:+.1f} (與原預測差異)")
+            #         
+            #         if sim_pred > 35:
+            #             st.error("⚠️ 警告：在此情境下，空氣品質將轉差！")
+            #         else:
+            #             st.success("✅ 在此情境下，空氣品質維持良好。")
+            #     except:
+            #         st.warning("模型預測失敗，請檢查模型是否載入。")
 
 # ==========================================
 # 🚀 主程式導航
